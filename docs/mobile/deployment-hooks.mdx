@@ -1,0 +1,114 @@
+---
+title: Deployment Hooks
+description: VertiGIS Studio Mobile - Call your own endpoint each time an app is deployed or built
+---
+
+import SetupSnippet from "../snippets/deployment-hooks-setup.mdx";
+import ReceiversSnippet from "../snippets/deployment-hooks-receivers.mdx";
+
+A deployment hook is a URL that [VertiGIS Studio Mobile Designer](https://apps.vertigisstudio.com/mobile/designer/) calls each time you deploy an app to an environment or build a native app package. The hook receives an HTTPS `POST` with a JSON description of the deployment or build: which app items were involved and who started it. Your endpoint can then run follow-up tasks, such as notifying a team, recording an audit entry, sharing the deployed item with a group or distributing a new build.
+
+Hooks work with every deployment strategy: Dev → Prod, Dev → Test → Prod and Dev → Test → Staging → Prod.
+
+## When hooks run
+
+| Action                                     | Hook called            |
+| ------------------------------------------ | ---------------------- |
+| Deploy Dev → Test                          | **Test** hook          |
+| Deploy Test → Staging                      | **Staging** hook       |
+| Deploy to Prod (from Dev, Test or Staging) | **Prod** hook          |
+| Build an Android, iOS or Windows app       | **Build** hook         |
+| Replace Dev with another environment       | None                   |
+| Save Dev                                   | None (Dev has no hook) |
+
+A hook is called only after its deployment or build has finished successfully. If the hook fails, the deployment isn't rolled back, and a build's download link still works.
+
+<SetupSnippet />
+
+## Example payload
+
+An app deployed from Test to Prod, with both **Prompt for Comments** and **Include Portal Info** on:
+
+```json
+{
+    "eventType": "mobile.deployment",
+    "createdDate": "2026-12-07T21:05:44.090Z",
+    "data": {
+        "sourceItemId": "8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a",
+        "targetItemId": "c4b3a2918f7e6d5c4b3a2918f7e6d5c4",
+        "sourceEnvironment": "test",
+        "targetEnvironment": "prod",
+        "deployedBy": {
+            "fullName": "Jordan Lee",
+            "userName": "jordan.lee"
+        },
+        "dependencyChanges": {
+            "updatedDependencies": [
+                "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+            ],
+            "addedDependencies": ["9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b"],
+            "removedDependencies": []
+        },
+        "comment": "Adds the new inspection form workflow. Approved in CAB-1182."
+    },
+    "portalInfo": {
+        "url": "https://gis.example.com/portal",
+        "token": "<access token>"
+    }
+}
+```
+
+With both options off, the payload has no `data.comment` and no `portalInfo`.
+
+## Build hook
+
+The **Build** hook is called when an Android, iOS or Windows app package built from the Prod app is ready to download. Enter its URL in the **Build** field of the **Deployment Hooks** dialog. **Prompt for Comments** and **Include Portal Info** apply to it too.
+
+The VertiGIS app build service sends this hook, not the browser, so the endpoint doesn't need CORS.
+
+### Build payload reference
+
+| Field                                | Type   | Description                                                                      |
+| ------------------------------------ | ------ | -------------------------------------------------------------------------------- |
+| `eventType`                          | string | Always `"mobile.deployment"`.                                                    |
+| `createdDate`                        | string | ISO 8601 UTC timestamp of when the hook was sent.                                |
+| `data.appName`                       | string | Name of the built app.                                                           |
+| `data.appVersion`                    | string | Version entered for the build.                                                   |
+| `data.sourceEnvironment`             | string | Always `"prod"`. Builds are made from the Prod app.                              |
+| `data.targetEnvironment`             | string | Build platform: `"Android"`, `"iOS"` or `"Windows"`.                             |
+| `data.sourceItemId`                  | string | Portal item ID of the Prod app. Not present for generic builds.                  |
+| `data.deployedBy.fullName`           | string | Full name of the user who started the build.                                     |
+| `data.deployedBy.userName`           | string | Username of that user.                                                           |
+| `data.comment`                       | string | Text from the **Comments** dialog. Only present when a comment was entered.      |
+| `downloadLink`                       | string | Link to download the built package.                                              |
+| `portalInfo.url`, `portalInfo.token` | string | As for environment deployments. Only present when **Include Portal Info** is on. |
+
+Build payloads have no `targetItemId` or `dependencyChanges`.
+
+### Example build payload
+
+```json
+{
+    "eventType": "mobile.deployment",
+    "createdDate": "2026-12-07T22:17:03.771Z",
+    "data": {
+        "appName": "Field Inspections",
+        "appVersion": "2.4.0",
+        "sourceItemId": "c4b3a2918f7e6d5c4b3a2918f7e6d5c4",
+        "sourceEnvironment": "prod",
+        "targetEnvironment": "Android",
+        "deployedBy": {
+            "fullName": "Jordan Lee",
+            "userName": "jordan.lee"
+        },
+        "comment": "Release for spring inspection season."
+    },
+    "downloadLink": "https://<build service>/download/<build id>"
+}
+```
+
+### Build hook errors
+
+If the Build hook fails, the build result shows `Hook failed (with status <code>)` when the endpoint returned an error status, or `Hook failed (<message>)` when it couldn't be reached. Unlike the environment hooks, the Build hook treats any non-`2xx` response as a failure.
+
+<ReceiversSnippet />

@@ -1,0 +1,62 @@
+---
+title: Deployment Hooks
+description: VertiGIS Studio Web - Call your own endpoint each time an app is deployed to Test, Staging or Prod
+---
+
+import SetupSnippet from "../snippets/deployment-hooks-setup.mdx";
+import ReceiversSnippet from "../snippets/deployment-hooks-receivers.mdx";
+
+A deployment hook is a URL that [VertiGIS Studio Web Designer](https://apps.vertigisstudio.com/web/designer/) calls each time you deploy an app to an environment. Designer sends an HTTPS `POST` with a JSON description of the deployment: which app items were involved, who deployed, and which referenced items changed. Your endpoint can then run follow-up tasks, such as notifying a team, recording an audit entry, sharing the deployed item with a group or starting a pipeline.
+
+Hooks work with every deployment strategy: Dev → Prod, Dev → Test → Prod and Dev → Test → Staging → Prod.
+
+## When hooks run
+
+| Action                                     | Hook called            |
+| ------------------------------------------ | ---------------------- |
+| Deploy Dev → Test                          | **Test** hook          |
+| Deploy Test → Staging                      | **Staging** hook       |
+| Deploy to Prod (from Dev, Test or Staging) | **Prod** hook          |
+| Replace Dev with another environment       | None                   |
+| Save Dev                                   | None (Dev has no hook) |
+
+A hook is called only after its deployment has finished successfully. If the hook fails, the deployment isn't rolled back.
+
+<SetupSnippet />
+
+## Example payload
+
+An app deployed from Test to Prod, with both **Prompt for Comments** and **Include Portal Info** on:
+
+```json
+{
+    "eventType": "web.deployment",
+    "createdDate": "2026-12-07T21:05:44.090Z",
+    "data": {
+        "sourceItemId": "8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a",
+        "targetItemId": "c4b3a2918f7e6d5c4b3a2918f7e6d5c4",
+        "sourceEnvironment": "test",
+        "targetEnvironment": "prod",
+        "deployedBy": {
+            "fullName": "Jordan Lee",
+            "userName": "jordan.lee"
+        },
+        "dependencyChanges": {
+            "updatedDependencies": [
+                "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+            ],
+            "addedDependencies": ["9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b"],
+            "removedDependencies": []
+        },
+        "comment": "Adds the new parcel search workflow. Approved in CAB-1182."
+    },
+    "portalInfo": {
+        "url": "https://gis.example.com/portal",
+        "token": "<access token>"
+    }
+}
+```
+
+With both options off, the payload has no `data.comment` and no `portalInfo`.
+
+<ReceiversSnippet />

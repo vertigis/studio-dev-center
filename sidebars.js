@@ -26,6 +26,7 @@ module.exports = {
                 },
                 "web/configuration-commands-operations",
                 "web/app-initialization-events",
+                "web/deployment-hooks",
                 {
                     type: "category",
                     label: "Tutorials",
@@ -230,6 +231,7 @@ module.exports = {
                     ],
                 },
                 "mobile/configuration-commands-operations",
+                "mobile/deployment-hooks",
                 {
                     type: "category",
                     label: "Tutorials",

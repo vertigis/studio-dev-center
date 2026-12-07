@@ -1,0 +1,52 @@
+## Configure hooks
+
+1. Open the app in Designer and open the **Deployment** panel.
+2. Open the panel's menu and choose **Deployment Hooks**.
+3. Enter a URL for each environment you want a hook for. Leave a field blank to turn off that environment's hook. Each URL must start with `https://`.
+4. Set the options. They apply to every hook in the app:
+    - **Prompt for Comments**: after the deployment, Designer shows a **Comments** dialog. Its text is sent in the payload as `data.comment`.
+    - **Include Portal Info**: adds the target portal's URL and the deploying user's access token to the payload. Read the **Security** section below before turning this on.
+5. Click **OK**, then save the app. The hooks are stored with the app.
+
+You'll see one field for each environment after Dev in your deployment strategy. With Dev → Test → Prod you get **Test** and **Prod** fields.
+
+## Endpoint requirements
+
+Your endpoint must:
+
+-   Be served over HTTPS.
+-   Accept `POST` requests with `Content-Type: application/json`.
+-   Allow cross-origin requests (CORS) from Designer for the Test, Staging and Prod hooks. These hooks are sent from the browser running Designer. Because the request has a JSON body, the browser first sends an `OPTIONS` preflight request, which the endpoint must answer with:
+
+    ```http
+    Access-Control-Allow-Origin: https://apps.vertigisstudio.com
+    Access-Control-Allow-Methods: POST
+    Access-Control-Allow-Headers: Content-Type
+    ```
+
+    Use your own Designer host instead of `https://apps.vertigisstudio.com` if you run Designer on-premises. If CORS isn't set up, the browser blocks the request and Designer shows **Hook Failed**.
+
+-   Respond quickly. Hand long-running work to a queue or background job and return `202 Accepted` straight away.
+
+Hooks always send the payload described below, so you can't point one directly at a service that expects its own format, such as a Microsoft Teams or Slack incoming webhook. Put a small relay in between instead; see **Example: post to Microsoft Teams** below.
+
+## Payload reference
+
+Each environment deployment sends this JSON body:
+
+| Field                                        | Type     | Description                                                                                                      |
+| -------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `eventType`                                  | string   | `"web.deployment"` for VertiGIS Studio Web apps, `"mobile.deployment"` for VertiGIS Studio Mobile apps.          |
+| `createdDate`                                | string   | ISO 8601 UTC timestamp of when the hook was sent.                                                                |
+| `data.sourceEnvironment`                     | string   | Environment deployed from: `"dev"`, `"test"` or `"staging"`.                                                     |
+| `data.targetEnvironment`                     | string   | Environment deployed to: `"test"`, `"staging"` or `"prod"`.                                                      |
+| `data.sourceItemId`                          | string   | Portal item ID of the app in the source environment.                                                             |
+| `data.targetItemId`                          | string   | Portal item ID of the app in the target environment.                                                             |
+| `data.deployedBy.fullName`                   | string   | Full name of the user signed in to the target portal.                                                            |
+| `data.deployedBy.userName`                   | string   | Username of that user.                                                                                           |
+| `data.dependencyChanges.addedDependencies`   | string[] | Portal item IDs of referenced items (web maps, workflows, reports and so on) newly created in the target portal. |
+| `data.dependencyChanges.updatedDependencies` | string[] | Portal item IDs of referenced items updated in the target portal.                                                |
+| `data.dependencyChanges.removedDependencies` | string[] | Portal item IDs of referenced items the app no longer uses in the target environment.                            |
+| `data.comment`                               | string   | Text entered in the **Comments** dialog. Only present when **Prompt for Comments** is on.                        |
+| `portalInfo.url`                             | string   | URL of the target environment's portal. Only present when **Include Portal Info** is on.                         |
+| `portalInfo.token`                           | string   | The deploying user's access token for that portal. Only present when **Include Portal Info** is on.              |

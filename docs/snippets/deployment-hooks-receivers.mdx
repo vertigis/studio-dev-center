@@ -1,0 +1,158 @@
+## Example receivers
+
+These examples use Node.js 20 or later and Express. The same ideas apply in any language or serverless platform, such as Azure Functions or AWS Lambda.
+
+### Example: minimal receiver with CORS
+
+This receiver logs each deployment and answers the CORS preflight.
+
+```js title="server.js"
+import express from "express";
+
+// The origin Designer is served from: "https://apps.vertigisstudio.com",
+// or your own host if you run Designer on-premises.
+const DESIGNER_ORIGIN = process.env.DESIGNER_ORIGIN;
+
+const app = express();
+app.use(express.json());
+
+// CORS: needed for the Test, Staging and Prod hooks, which the browser sends.
+app.use("/hooks", (req, res, next) => {
+    if (req.headers.origin === DESIGNER_ORIGIN) {
+        res.set("Access-Control-Allow-Origin", DESIGNER_ORIGIN);
+        res.set("Access-Control-Allow-Methods", "POST");
+        res.set("Access-Control-Allow-Headers", "Content-Type");
+        res.set("Vary", "Origin");
+    }
+    if (req.method === "OPTIONS") {
+        return res.sendStatus(204);
+    }
+    next();
+});
+
+app.post("/hooks/deployment", (req, res) => {
+    const { eventType, createdDate, data } = req.body;
+
+    console.log(
+        `[${createdDate}] ${eventType}: ${data.deployedBy.fullName} ` +
+            `deployed ${data.sourceEnvironment} → ${data.targetEnvironment} ` +
+            `(item ${data.targetItemId ?? data.sourceItemId})`
+    );
+
+    // Never log req.body.portalInfo: it contains an access token.
+    res.sendStatus(202);
+});
+
+app.listen(process.env.PORT ?? 3001);
+```
+
+Put this behind an HTTPS reverse proxy (or your platform's HTTPS endpoint), then enter a URL such as `https://hooks.example.com/hooks/deployment` as the hook.
+
+### Example: post to Microsoft Teams
+
+Teams can't accept the hook payload directly, so this relay turns it into a Teams message. Add the route to the receiver above. `TEAMS_WEBHOOK_URL` is the URL of a Teams incoming webhook, or of a Teams workflow that posts to a channel when a webhook request is received.
+
+```js
+app.post("/hooks/teams", async (req, res) => {
+    const { data, downloadLink } = req.body;
+    const changes = data.dependencyChanges;
+
+    const lines = [
+        `**${data.deployedBy.fullName}** deployed ` +
+            `**${data.sourceEnvironment} → ${data.targetEnvironment}**`,
+        data.targetItemId && `Item: ${data.targetItemId}`,
+        changes &&
+            `Dependencies: ${changes.addedDependencies.length} added, ` +
+                `${changes.updatedDependencies.length} updated, ` +
+                `${changes.removedDependencies.length} removed`,
+        data.comment && `Comment: ${data.comment}`,
+        downloadLink && `[Download build](${downloadLink})`,
+    ].filter(Boolean);
+
+    // Reply straight away and post in the background, so a slow Teams call
+    // doesn't hold up Designer.
+    res.sendStatus(202);
+
+    try {
+        await fetch(process.env.TEAMS_WEBHOOK_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                type: "message",
+                attachments: [
+                    {
+                        contentType:
+                            "application/vnd.microsoft.card.adaptive",
+                        content: {
+                            type: "AdaptiveCard",
+                            version: "1.4",
+                            body: lines.map((text) => ({
+                                type: "TextBlock",
+                                text,
+                                wrap: true,
+                            })),
+                        },
+                    },
+                ],
+            }),
+        });
+    } catch (e) {
+        console.error("Teams notification failed", e);
+    }
+});
+```
+
+### Example: share the deployed app with a group
+
+This route needs **Include Portal Info** turned on. It uses the deploying user's token to share the newly deployed Prod item with a group, through the ArcGIS REST API **Share Item** operation.
+
+```js
+const PROD_GROUP_ID = process.env.PROD_GROUP_ID;
+
+app.post("/hooks/share-prod", async (req, res) => {
+    const { data, portalInfo } = req.body;
+
+    if (data.targetEnvironment !== "prod" || !portalInfo) {
+        return res.sendStatus(204);
+    }
+
+    const portalUrl = portalInfo.url.replace(/\/$/, "");
+    const response = await fetch(
+        `${portalUrl}/sharing/rest/content/items/${data.targetItemId}/share`,
+        {
+            method: "POST",
+            body: new URLSearchParams({
+                groups: PROD_GROUP_ID,
+                f: "json",
+                token: portalInfo.token,
+            }),
+        }
+    );
+    const result = await response.json();
+
+    if (result.error || result.notSharedWith?.length) {
+        console.error("Share failed", result);
+        return res.sendStatus(502);
+    }
+    res.sendStatus(200);
+});
+```
+
+The token belongs to the person who deployed, so sharing succeeds only if they're allowed to share the item with that group.
+
+## Errors and troubleshooting
+
+**Designer shows "Hook Failed" after a deployment.** Designer couldn't reach the endpoint. The usual causes are:
+
+-   CORS isn't set up, or `Access-Control-Allow-Origin` doesn't match the Designer origin. Look for a CORS error in the browser developer tools console.
+-   The endpoint can't be reached from the user's network, or its certificate isn't trusted.
+
+The deployment itself has already succeeded; only the hook failed.
+
+**The endpoint returned an error, but Designer reported nothing.** For the Test, Staging and Prod hooks, Designer only reports failures to reach the endpoint. It doesn't check the HTTP status code, so a `4xx` or `5xx` response isn't reported. Check your endpoint's own logs.
+
+## Security
+
+-   **Include Portal Info sends a live access token.** It's the deploying user's token for the target portal, and it carries all of that user's permissions until it expires. Only turn this option on for endpoints you fully control, and never log or store the token.
+-   **Check incoming requests.** Hooks aren't signed. For anything beyond notifications, confirm the request is genuine. For example, when portal info is included, call `<portal URL>/sharing/rest/community/self` with the token and compare the username with `data.deployedBy.userName`.
+-   **Keep secrets out of the URL.** Hook URLs are saved with the app, so anyone who can read the app's configuration can see them, including any keys in the query string.

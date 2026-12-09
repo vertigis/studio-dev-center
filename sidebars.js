@@ -57,6 +57,7 @@ module.exports = {
                 "web/sdk-overview",
                 "web/sdk-samples",
                 "web/sdk-deployment",
+                "web/sdk-maintenance",
                 {
                     type: "category",
                     label: "Components",

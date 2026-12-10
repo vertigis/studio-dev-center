@@ -1,0 +1,150 @@
+---
+title: Maintaining Your Library
+description: VertiGIS Studio Web - Keep your VertiGIS Studio Web SDK library working as VertiGIS Studio Web, the ArcGIS Maps SDK for JavaScript and React change
+---
+
+A library built with the VertiGIS Studio Web SDK is custom code that you own. It doesn't run on its own. It runs inside VertiGIS Studio Web and uses the versions of VertiGIS Studio Web, the [ArcGIS Maps SDK for JavaScript](https://developers.arcgis.com/javascript/latest/) and [React](https://react.dev/) that the app is running. When any of these change, your library has to keep up.
+
+Keeping your library up to date is the library author's responsibility. VertiGIS can't see or test your custom code, so you need to look for deprecations, update your code and redeploy your library before deprecated APIs are removed.
+
+## Why this matters on SaaS
+
+On VertiGIS Studio Web SaaS, every app always runs the latest release of VertiGIS Studio Web. Your deployed library is **not** rebuilt when that happens. It keeps running against each new version as-is.
+
+This works as long as everything your library uses still exists. When an API is deprecated, it keeps working for a transition period. When it's eventually removed, any library that still uses it breaks, often at runtime and in production.
+
+| Hosting     | When to check your library                                                          |
+| ----------- | ----------------------------------------------------------------------------------- |
+| SaaS        | After **every** VertiGIS Studio Web release, because SaaS apps update automatically |
+| On-premises | Each time you upgrade VertiGIS Studio Web, before you deploy to production          |
+
+:::info Important
+Don't wait for something to break. Deprecated APIs are removed after their transition period whether or not your library has moved off them. If you fix deprecations as soon as they appear, you have the whole transition period to do it.
+:::
+
+## What deprecations look like
+
+A deprecated API still works today but will be removed in a future release. Each one normally names a replacement. You'll usually see deprecations in four places.
+
+### In your editor
+
+Deprecated APIs in VertiGIS Studio Web, the ArcGIS Maps SDK for JavaScript and React are marked with the `@deprecated` JSDoc tag. Editors like Visual Studio Code show them ~~struck through~~ where you use them, and hovering shows the deprecation message, which usually names the replacement.
+
+For example, VertiGIS Studio Web 5.37 deprecated the `useWatch` overload that takes a getter function:
+
+```tsx
+// Deprecated: shown struck through in your editor
+useWatch(() => model.title, callback);
+
+// Replacement
+useWatch(model, "title", callback);
+```
+
+The TypeScript compiler doesn't fail the build for deprecated APIs, so these are easy to miss unless you look for them. See [Find deprecations automatically](#find-deprecations-automatically).
+
+### In the browser console
+
+VertiGIS Studio Web logs a warning in the browser console whenever deprecated functions, classes or modules are used. The ArcGIS Maps SDK for JavaScript and React (in development builds) do the same for their own deprecated APIs. Run your library with `npm start`, open the developer tools, and filter the console for `deprecated`.
+
+:::tip
+Console warnings only appear for code that actually runs. Exercise every component, service, command and operation in your library, not just the initial load.
+:::
+
+### In release notes and blog posts
+
+Significant changes are announced ahead of time, usually with a list of deprecated APIs and their replacements. For example, [VertiGIS Studio Web 5.37 Observable Overhaul](https://developers.vertigisstudio.com/blog/2025/08/05/web-observable-overhaul) lists the property-watching APIs that were deprecated in 5.37 and what replaces each one.
+
+-   VertiGIS Studio Web release notes
+    {/* TODO: link to the VertiGIS Studio Web release notes */}
+-   [VertiGIS Studio Developer Center blog posts tagged `web`](https://developers.vertigisstudio.com/blog/tags/web)
+-   [ArcGIS Maps SDK for JavaScript release notes](https://developers.arcgis.com/javascript/latest/release-notes/)
+-   [React blog](https://react.dev/blog)
+
+### As build errors
+
+Once an API has been removed, code that uses it no longer compiles. If `npm run build` fails after you upgrade the SDK, check the release notes for the API in the error message. It was most likely deprecated in an earlier release.
+
+## Routine to follow after each release
+
+Follow these steps after each VertiGIS Studio Web release on SaaS, or each time you upgrade VertiGIS Studio Web on-premises.
+
+1. Upgrade the SDK in your project. From the root of your project, run:
+
+    ```sh
+    npx @vertigis/web-sdk@latest upgrade
+    ```
+
+1. Run `npm run build` and fix any errors. Errors after an upgrade usually mean an API you used has been removed or changed.
+1. Look for deprecated APIs in your editor or [with a lint rule](#find-deprecations-automatically). Replace each one with the replacement named in its deprecation message.
+1. Run `npm start`, open your test app and use every part of your library. Check the browser console for deprecation warnings and errors.
+1. Read the release notes for VertiGIS Studio Web and, if Web moved to a new version of it, the [ArcGIS Maps SDK for JavaScript release notes](https://developers.arcgis.com/javascript/latest/release-notes/). Look for upcoming removals that affect your library.
+1. [Check your third-party React packages](#react-and-third-party-packages).
+1. Run `npm run build` again and [redeploy your library](sdk-deployment.mdx) through your deployment stages.
+
+:::tip
+Make this part of your release calendar. A short check after every release is much cheaper than fixing a broken production app after an API has been removed.
+:::
+
+### Find deprecations automatically
+
+If your project uses [ESLint](https://eslint.org/) with [typescript-eslint](https://typescript-eslint.io/), turn on the [`@typescript-eslint/no-deprecated`](https://typescript-eslint.io/rules/no-deprecated/) rule. It reports every use of an API marked `@deprecated`, including APIs from VertiGIS Studio Web, the ArcGIS Maps SDK for JavaScript and React:
+
+```js title="eslint.config.js"
+export default [
+    // ...your existing configuration
+    {
+        rules: {
+            "@typescript-eslint/no-deprecated": "warn",
+        },
+    },
+];
+```
+
+The rule needs type information, so your configuration must use typescript-eslint's [typed linting](https://typescript-eslint.io/getting-started/typed-linting/).
+
+## ArcGIS Maps SDK for JavaScript
+
+Your library doesn't bundle its own copy of the ArcGIS Maps SDK for JavaScript (`@arcgis/core`). It uses the version that VertiGIS Studio Web ships with, and that version changes as VertiGIS Studio Web adopts new Esri releases.
+
+To see which version your project is currently built against, run this from the root of your project:
+
+```sh
+npm ls @arcgis/core
+```
+
+Esri publishes deprecations and upcoming removals in the [ArcGIS Maps SDK for JavaScript release notes](https://developers.arcgis.com/javascript/latest/release-notes/). Read them each time VertiGIS Studio Web moves to a new version. Pay particular attention to the notes before a **major** version, because major versions are when Esri removes deprecated APIs.
+
+For example, the release notes for version 5.2 announce that version 6.0 will remove many deprecated APIs, including widgets and the UI parts of `MapView` and `SceneView`. If your library uses ArcGIS widgets directly, follow Esri's [Migrating to components](https://developers.arcgis.com/javascript/latest/migrating-to-components/) guide before VertiGIS Studio Web moves to that version.
+
+## React and third-party packages
+
+Like the ArcGIS Maps SDK for JavaScript, React is provided by VertiGIS Studio Web. Your components render with the version of React that VertiGIS Studio Web uses, not whichever version a package in your `package.json` might expect. To see that version, run this from the root of your project:
+
+```sh
+npm ls react
+```
+
+### Check your current packages
+
+Every third-party package that renders React components, such as UI component libraries, charting libraries or date pickers, must support the React version that VertiGIS Studio Web uses.
+
+1. Check which React versions each package supports by looking at its `peerDependencies`:
+
+    ```sh
+    npm view <package-name> peerDependencies
+    ```
+
+1. If the package doesn't list the current React version, upgrade to a version that does, or replace the package.
+1. Treat `npm install` warnings about conflicting peer dependencies (`ERESOLVE`) as a sign that a package doesn't support your React version.
+
+### Prepare for the next React version
+
+When a newer major version of React is released, VertiGIS Studio Web will eventually move to it. Get ready before it does:
+
+-   Check whether each of your React packages already supports the new version. Packages that aren't maintained may never support it, so plan to replace them early.
+-   Read React's upgrade guide for the new version (for example, the [React 19 Upgrade Guide](https://react.dev/blog/2024/04/25/react-19-upgrade-guide)) and stop using any APIs it removes in your own code.
+-   Fix the deprecation warnings React logs in the browser console when you run `npm start`. React usually warns about an API at least one version before it removes it.
+
+:::tip
+Prefer packages that are actively maintained and that publish releases soon after each React release. Each package you depend on is one more thing you have to keep compatible.
+:::
